@@ -3,6 +3,9 @@ import 'package:fl_chart/fl_chart.dart';
 import 'add_expense_screen.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'database/expense_migration.dart';
+import 'database/app_database.dart';
+import 'models/expense_transaction.dart';
 
 class ExpensesScreen extends StatefulWidget {
   const ExpensesScreen({super.key});
@@ -693,6 +696,14 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
     final savedData = prefs.getString('expense_transactions');
 
+    final importedCount = await ExpenseMigration.migrateLegacyTransactions();
+
+    final databaseTransactions = await AppDatabase.instance.getAllTransactions();
+
+    debugPrint('Expense migration completed.');
+    debugPrint('New transactions imported: $importedCount');
+    debugPrint(
+  'Total transactions in SQLite: ${databaseTransactions.length}');
     if (savedData != null) {
       final List<dynamic> decodedData = jsonDecode(savedData);
 
@@ -715,20 +726,158 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     }
   }
 
-  Future<void> saveTransactions() async {
-    final prefs = await SharedPreferences.getInstance();
+//   Future<void> saveTransactions() async {
+//     final prefs = await SharedPreferences.getInstance();
 
-    final dataToSave = transactions.map((transaction) {
-      return {
-        ...transaction,
-        'date': (transaction['date'] as DateTime).toIso8601String(),
-      };
-    }).toList();
+//     final dataToSave = transactions.map((transaction) {
+//       return {
+//         ...transaction,
+//         'date': (transaction['date'] as DateTime).toIso8601String(),
+//       };
+//     }).toList();
 
-    await prefs.setString(
-      'expense_transactions',
-      jsonEncode(dataToSave),
-    );
+//     await prefs.setString(
+//       'expense_transactions',
+//       jsonEncode(dataToSave),
+//     );
+//   }
+
+// }
+
+// Future<void> saveTransactions() async {
+//   // Keep the existing SharedPreferences backup.
+//   final prefs = await SharedPreferences.getInstance();
+
+//   final savedTransactions = transactions.map((transaction) {
+//     final date = transaction['date'];
+
+//     return {
+//       ...transaction,
+//       'date': date is DateTime
+//           ? date.toIso8601String()
+//           : date.toString(),
+//     };
+//   }).toList();
+
+//   await prefs.setString(
+//     'expense_transactions',
+//     jsonEncode(savedTransactions),
+//   );
+
+//   // Also synchronize transactions with SQLite.
+//   final database = AppDatabase.instance;
+
+//   final existingRecords = await database.getAllTransactions();
+
+//   final existingIds = existingRecords
+//       .map((record) => record['id']?.toString())
+//       .whereType<String>()
+//       .toSet();
+
+//   final retainedIds = <String>{};
+
+//   for (int i = 0; i < transactions.length; i++) {
+//     final raw = Map<String, dynamic>.from(transactions[i]);
+
+//     // Preserve the IDs generated during the initial migration.
+//     if (raw['id'] == null || raw['id'].toString().isEmpty) {
+//       raw['id'] = 'legacy_expense_$i';
+//       transactions[i]['id'] = raw['id'];
+//     }
+
+//     if (raw['date'] is DateTime) {
+//       raw['date'] = (raw['date'] as DateTime).toIso8601String();
+//     }
+
+//     final expense = ExpenseTransaction.fromJson(raw);
+
+//     retainedIds.add(expense.id);
+
+//     if (existingIds.contains(expense.id)) {
+//       await database.updateTransaction(expense.toJson());
+//     } else {
+//       await database.insertTransaction(expense.toJson());
+//     }
+//   }
+
+//   // Remove database records that were deleted from the Expenses list.
+//   for (final record in existingRecords) {
+//     final id = record['id']?.toString();
+
+//     if (id != null && !retainedIds.contains(id)) {
+//       await database.deleteTransaction(id);
+//     }
+//   }
+
+//   debugPrint('Expenses saved to SharedPreferences and SQLite.');
+// }
+
+Future<void> saveTransactions() async {
+  // Keep the existing SharedPreferences backup.
+  final prefs = await SharedPreferences.getInstance();
+
+  final savedTransactions = transactions.map((transaction) {
+    final date = transaction['date'];
+
+    return {
+      ...transaction,
+      'date': date is DateTime
+          ? date.toIso8601String()
+          : date.toString(),
+    };
+  }).toList();
+
+  await prefs.setString(
+    'expense_transactions',
+    jsonEncode(savedTransactions),
+  );
+
+  // Also synchronize transactions with SQLite.
+  final database = AppDatabase.instance;
+
+  final existingRecords = await database.getAllTransactions();
+
+  final existingIds = existingRecords
+      .map((record) => record['id']?.toString())
+      .whereType<String>()
+      .toSet();
+
+  final retainedIds = <String>{};
+
+  for (int i = 0; i < transactions.length; i++) {
+    final raw = Map<String, dynamic>.from(transactions[i]);
+
+    // Preserve the IDs generated during the initial migration.
+    if (raw['id'] == null || raw['id'].toString().isEmpty) {
+      raw['id'] = 'legacy_expense_$i';
+      transactions[i]['id'] = raw['id'];
+    }
+
+    if (raw['date'] is DateTime) {
+      raw['date'] = (raw['date'] as DateTime).toIso8601String();
+    }
+
+    final expense = ExpenseTransaction.fromJson(raw);
+
+    retainedIds.add(expense.id);
+
+    if (existingIds.contains(expense.id)) {
+      // await database.updateTransaction(expense.toJson());
+        await database.updateTransaction(expense.id,expense.toJson(),);
+    } else {
+      await database.insertTransaction(expense.toJson());
+    }
   }
 
+  // Remove database records that were deleted from the Expenses list.
+  for (final record in existingRecords) {
+    final id = record['id']?.toString();
+
+    if (id != null && !retainedIds.contains(id)) {
+      await database.deleteTransaction(id);
+    }
+  }
+
+  debugPrint('Expenses saved to SharedPreferences and SQLite.');
+}
 }

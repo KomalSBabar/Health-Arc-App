@@ -7,6 +7,7 @@ import 'goals_screen.dart';
 import 'long_term_goal_screen.dart';
 import 'theme/app_colors.dart';
 import 'expenses_screen.dart';
+import 'settings_screen.dart';
 
 
 class MainNavigation extends StatefulWidget {
@@ -38,7 +39,7 @@ class _MainNavigationState extends State<MainNavigation> {
       const SizedBox.shrink(),           // Index 3: Dashboard
       const LongTermGoalScreen(),        // Index 4: Goals
       const ExpensesScreen(), // Index 5
-      const Center(child: Text('Settings')), // Index 6
+      const SettingsScreen(), // Index 6
   ];
 
   void navigateToPage(int pageIndex) {
