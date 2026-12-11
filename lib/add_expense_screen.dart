@@ -91,6 +91,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen>
     }
 
     final expense = <String, dynamic>{
+      'id': 'manual_${DateTime.now().microsecondsSinceEpoch}',
       'title': title,
       'category': selectedCategory,
       'description': description,

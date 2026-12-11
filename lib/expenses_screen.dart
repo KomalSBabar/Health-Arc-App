@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'database/expense_migration.dart';
 import 'database/app_database.dart';
 import 'models/expense_transaction.dart';
+import 'all_transactions_screen.dart';
 
 class ExpensesScreen extends StatefulWidget {
   const ExpensesScreen({super.key});
@@ -458,11 +459,18 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
-                onPressed: () {
-                  showMessage('Monthly budget settings will be added next.');
-                },
-                child: const Text('Manage Budget'),
-              ),
+              onPressed: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const AllTransactionsScreen(),
+                  ),
+                );
+
+                await loadTransactions();
+              },
+              child: const Text('View All Transactions'),
+            ),
             ),
           ],
         ),
@@ -582,8 +590,34 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           transaction['type'] == selectedFilter;
     }).toList();
 
-    final recentTransactions = filteredTransactions.take(3).toList();
+    // final recentTransactions = filteredTransactions.take(3).toList();
 
+    filteredTransactions.sort((a, b) {
+    final dateA = a['date'] is DateTime
+        ? a['date'] as DateTime
+        : DateTime.parse(a['date'].toString());
+
+    final dateB = b['date'] is DateTime
+        ? b['date'] as DateTime
+        : DateTime.parse(b['date'].toString());
+
+    return dateB.compareTo(dateA);
+  });
+
+  final recentTransactions = filteredTransactions.take(3).toList();
+  debugPrint('========== RECENT TRANSACTIONS SHOWN ==========');
+
+  for (final transaction in recentTransactions) {
+    debugPrint(
+      'TITLE: ${transaction['title']} | '
+      'TYPE: ${transaction['type']} | '
+      'TRANSACTION TYPE: ${transaction['transactionType']} | '
+      'DATE: ${transaction['date']}',
+    );
+  }
+
+  debugPrint('===============================================');
+  
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       shape: RoundedRectangleBorder(
@@ -655,7 +689,12 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             const Divider(),
             TextButton(
               onPressed: () {
-                showMessage('All Transactions screen will be created next.');
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const AllTransactionsScreen(),
+                  ),
+                );
               },
               child: const Text('View All Transactions'),
             ),
@@ -691,40 +730,94 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     loadTransactions();
   }
 
+  // Future<void> loadTransactions() async {
+  //   final prefs = await SharedPreferences.getInstance();
+
+  //   final savedData = prefs.getString('expense_transactions');
+
+  //   final importedCount = await ExpenseMigration.migrateLegacyTransactions();
+
+  //   final databaseTransactions = await AppDatabase.instance.getAllTransactions();
+
+  //   debugPrint('Expense migration completed.');
+  //   debugPrint('New transactions imported: $importedCount');
+  //   debugPrint('Total transactions in SQLite: ${databaseTransactions.length}');
+  //   if (savedData != null) {
+  //     final List<dynamic> decodedData = jsonDecode(savedData);
+
+  //     setState(() {
+  //       transactions
+  //         ..clear()
+  //         ..addAll(
+  //           decodedData.map((item) {
+  //             return {
+  //               ...Map<String, dynamic>.from(item),
+  //               'amount': (item['amount'] as num).toDouble(),
+  //               'date': DateTime.parse(item['date']),
+  //             };
+  //           }),
+  //         );
+  //     });
+  //   } else {
+  //     // First launch: save the existing sample transactions.
+  //     await saveTransactions();
+  //   }
+  // }
+
   Future<void> loadTransactions() async {
-    final prefs = await SharedPreferences.getInstance();
+  // First, make sure any old SharedPreferences data is migrated.
+  final importedCount =
+      await ExpenseMigration.migrateLegacyTransactions();
 
-    final savedData = prefs.getString('expense_transactions');
+  // Read transactions directly from SQLite.
+  final databaseTransactions =
+      await AppDatabase.instance.getAllTransactions();
 
-    final importedCount = await ExpenseMigration.migrateLegacyTransactions();
+  
+  debugPrint('========== SQLITE TRANSACTIONS ==========');
+  debugPrint('Total transactions: ${databaseTransactions.length}');
 
-    final databaseTransactions = await AppDatabase.instance.getAllTransactions();
-
-    debugPrint('Expense migration completed.');
-    debugPrint('New transactions imported: $importedCount');
-    debugPrint(
-  'Total transactions in SQLite: ${databaseTransactions.length}');
-    if (savedData != null) {
-      final List<dynamic> decodedData = jsonDecode(savedData);
-
-      setState(() {
-        transactions
-          ..clear()
-          ..addAll(
-            decodedData.map((item) {
-              return {
-                ...Map<String, dynamic>.from(item),
-                'amount': (item['amount'] as num).toDouble(),
-                'date': DateTime.parse(item['date']),
-              };
-            }),
-          );
-      });
-    } else {
-      // First launch: save the existing sample transactions.
-      await saveTransactions();
+  for (final record in databaseTransactions) {
+    if (record['id'].toString().startsWith('gpay_')) {
+      debugPrint(
+        'GPAY: ${record['title']} | '
+        'ID: ${record['id']} | '
+        'Date: ${record['date']} | '
+        'Source: ${record['source_type']}',
+      );
     }
   }
+
+  debugPrint('=========================================');
+
+
+  debugPrint('Expense migration completed.');
+  debugPrint('New transactions imported: $importedCount');
+  debugPrint(
+    'Transactions loaded from SQLite: ${databaseTransactions.length}',
+  );
+
+  setState(() {
+    // transactions = databaseTransactions.map((record) {
+      transactions.clear();
+
+      transactions.addAll(databaseTransactions.map((record) {
+      final expense = ExpenseTransaction.fromJson(record);
+
+      return {
+        ...expense.toJson(),
+
+        // Keep the existing Expenses screen's expected field names.
+        'type': expense.sourceType,
+        'transactionType': expense.type,
+        'date': expense.date,
+      };
+     }));
+  });
+}
+
+
+
 
 //   Future<void> saveTransactions() async {
 //     final prefs = await SharedPreferences.getInstance();
@@ -878,6 +971,21 @@ Future<void> saveTransactions() async {
     }
   }
 
+  // debugPrint('Expenses saved to SharedPreferences and SQLite.');
+
+  final verifyTransactions = await database.getAllTransactions();
   debugPrint('Expenses saved to SharedPreferences and SQLite.');
+  debugPrint('SQLite records after saving: ${verifyTransactions.length}');
+
+  for (final record in verifyTransactions) {
+    debugPrint(
+      'SQLite record: ${record['title']} | ID: ${record['id']}',
+    );
+  }
+
+
+
 }
+
+
 }
