@@ -97,6 +97,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen>
       'description': description,
       'amount': amount,
       'type': 'Manual',
+      'transactionType': 'Paid',
       'date': DateTime.now(),
     };
 

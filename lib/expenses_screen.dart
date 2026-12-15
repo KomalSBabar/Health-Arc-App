@@ -74,13 +74,30 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     },
   ];
 
+
   double get totalSpending {
-    return categories.fold<double>(
-      0.0,
-      (sum, category) =>
-          sum + categoryAmount(category['name'] as String),
-    );
+    return transactions.where((transaction) {
+      final dateValue = transaction['date'];
+
+      final DateTime? transactionDate = dateValue is DateTime
+          ? dateValue
+          : DateTime.tryParse(dateValue?.toString() ?? '');
+
+      return transaction['transactionType'] == 'Paid' &&
+          transactionDate != null &&
+          transactionDate.year == selectedMonth.year &&
+          transactionDate.month == selectedMonth.month;
+    }).fold<double>(0.0, (total, transaction) {
+      final amountValue = transaction['amount'];
+
+      final amount = amountValue is num
+          ? amountValue.toDouble()
+          : double.tryParse(amountValue?.toString() ?? '') ?? 0.0;
+
+      return total + amount;
+    });
   }
+
 
   double get budgetLeft => monthlyBudget - totalSpending;
 
@@ -236,7 +253,9 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   ),
                   title: Text(category['name'] as String),
                   trailing: Text(
-                    formatAmount(category['amount'] as double),
+                    formatAmount(
+                      (category['amount'] as num?)?.toDouble() ?? 0.0,
+                    ),
                   ),
                 );
               },
@@ -361,9 +380,14 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           );
 
           if (categoryIndex != -1) {
+            final currentAmount =
+                (categories[categoryIndex]['amount'] as num?)?.toDouble() ?? 0.0;
+
+            final transactionAmount =
+                (transaction['amount'] as num?)?.toDouble() ?? 0.0;
+
             categories[categoryIndex]['amount'] =
-                (categories[categoryIndex]['amount'] as double) +
-                (transaction['amount'] as double);
+                currentAmount + transactionAmount;
           }
         }
       });
@@ -386,14 +410,21 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       transactions.insert(0, result);
 
       final categoryName = result['category'];
-      final amount = result['amount'] as double;
+      final amount = (result['amount'] as num?)?.toDouble() ?? 0.0;
 
       final category = categories.firstWhere(
         (item) => item['name'] == categoryName,
       );
 
-      category['amount'] =
-          (category['amount'] as double) + amount;
+      // category['amount'] =
+      //     (category['amount'] as double) + amount;
+
+      final currentAmount =
+      (category['amount'] as num?)?.toDouble() ?? 0.0;
+
+      category['amount'] = currentAmount + amount;
+
+
     });
 
     await saveTransactions();
@@ -655,18 +686,14 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                       category['name'] as String,
                     );
 
-                    final percentage = totalSpending == 0
-                        ? 0
-                        : (amount / totalSpending) * 100;
-
                     return PieChartSectionData(
                       value: amount == 0 ? 0.1 : amount,
                       color: category['color'] as Color,
                       radius: 60,
-                      title: '${percentage.toStringAsFixed(0)}%',
+                      title: '₹${amount.toStringAsFixed(0)}',
                       titleStyle: const TextStyle(
                         color: Colors.white,
-                        fontSize: 11,
+                        fontSize: 9,
                         fontWeight: FontWeight.bold,
                       ),
                     );
@@ -703,6 +730,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                             category['name'] as String,
                             style: const TextStyle(fontSize: 12),
                             overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text(
+                          '₹${categoryAmount(category['name'] as String).toStringAsFixed(0)}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
                       ],
@@ -829,7 +863,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      formatAmount(transaction['amount'] as double),
+                      formatAmount((transaction['amount'] as num?)?.toDouble() ?? 0.0,),
                       style: const TextStyle(fontSize: 12),
                     ),
                     Text(

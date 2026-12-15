@@ -35,6 +35,16 @@ class _AllTransactionsScreenState extends State<AllTransactionsScreen> {
           .map((record) => ExpenseTransaction.fromJson(record))
           .toList();
 
+      for (final transaction in loadedTransactions) {
+        debugPrint(
+          'TRANSACTION CHECK: '
+          '${transaction.title} | '
+          'ID: ${transaction.id} | '
+          'Source: ${transaction.sourceType} | '
+          'Date: ${transaction.date}',
+        );
+      }
+
       loadedTransactions.sort(
         (a, b) => b.date.compareTo(a.date),
       );
