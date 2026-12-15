@@ -509,7 +509,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   
   Widget buildBudgetCard() {
     final spending = totalSpending;
-    final remaining = budgetLeft < 0 ? 0.0 : budgetLeft;
+    final isOverBudget = spending > monthlyBudget;
+    final remaining = monthlyBudget - spending;
+    final now = DateTime.now();
+    final isPastMonth = 
+          selectedMonth.year < now.year || 
+            (selectedMonth.year == now.year && selectedMonth.month < now.month);
+
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12),
@@ -522,33 +528,64 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         padding: const EdgeInsets.all(12),
         child: Column(
           children: [
+            
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Total Spending',
-                      style: TextStyle(fontSize: 16),
+                      'Monthly Budget',
+                      style: TextStyle(fontSize: 14),
                     ),
                     const SizedBox(height: 4),
-                    Text(formatAmount(spending)),
+                    Text(
+                      formatAmount(monthlyBudget),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                   ],
                 ),
+
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const Text(
+                      'Total Spending',
+                      style: TextStyle(fontSize: 14),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      formatAmount(spending),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    const Text(
-                      'Budget Left',
-                      style: TextStyle(fontSize: 16),
+                    Text(
+                      isOverBudget ? 'Overspent' : 'Budget Left',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: isOverBudget ? Colors.red : Colors.green,
+                      ),
                     ),
                     const SizedBox(height: 4),
-                    Text(formatAmount(remaining)),
+                    Text(
+                      formatAmount(remaining.abs()),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: isOverBudget ? Colors.red : Colors.green,
+                      ),
+                    ),
                   ],
                 ),
               ],
             ),
+
 
             Slider(
               value: spending.clamp(0.0, monthlyBudget),
@@ -563,7 +600,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 TextButton.icon(
-                  onPressed: showEditBudgetDialog,
+                  onPressed: isPastMonth ? null : showEditBudgetDialog,
                   icon: const Icon(Icons.edit, size: 16),
                   label: const Text('Edit Budget'),
                 ),
