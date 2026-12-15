@@ -25,31 +25,26 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   final List<Map<String, dynamic>> categories = [
     {
       'name': 'Shopping',
-      'amount': 200.0,
       'color': Colors.purple,
       'icon': Icons.shopping_bag,
     },
     {
       'name': 'Housing',
-      'amount': 200.0,
       'color': Colors.amber,
       'icon': Icons.home,
     },
     {
       'name': 'Transport',
-      'amount': 200.0,
       'color': Colors.red,
       'icon': Icons.directions_bus,
     },
     {
       'name': 'Food & Snacks',
-      'amount': 200.0,
       'color': Colors.green,
       'icon': Icons.restaurant,
     },
     {
       'name': 'Get Togethers',
-      'amount': 200.0,
       'color': Colors.cyan,
       'icon': Icons.people,
     },
@@ -80,9 +75,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   ];
 
   double get totalSpending {
-    return categories.fold(
+    return categories.fold<double>(
       0.0,
-      (sum, category) => sum + (category['amount'] as double),
+      (sum, category) =>
+          sum + categoryAmount(category['name'] as String),
     );
   }
 
@@ -107,13 +103,15 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     'December',
   ];
 
-  void changeMonth(int amount) {
+  Future<void> changeMonth(int amount) async {
     setState(() {
       selectedMonth = DateTime(
         selectedMonth.year,
         selectedMonth.month + amount,
       );
     });
+
+    await loadMonthlyBudget();
   }
 
   String formatAmount(double amount) {
@@ -186,6 +184,30 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         );
       },
     );
+  }
+
+  double categoryAmount(String categoryName) {
+    return transactions.where((transaction) {
+      final dateValue = transaction['date'];
+
+      final DateTime? transactionDate = dateValue is DateTime
+          ? dateValue
+          : DateTime.tryParse(dateValue?.toString() ?? '');
+
+      return transaction['category'] == categoryName &&
+          transaction['transactionType'] == 'Paid' &&
+          transactionDate != null &&
+          transactionDate.year == selectedMonth.year &&
+          transactionDate.month == selectedMonth.month;
+    }).fold<double>(0.0, (total, transaction) {
+      final amountValue = transaction['amount'];
+
+      final amount = amountValue is num
+          ? amountValue.toDouble()
+          : double.tryParse(amountValue?.toString() ?? '') ?? 0.0;
+
+      return total + amount;
+    });
   }
 
   // Show all expense categories.
@@ -406,6 +428,85 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     );
   }
 
+  Future<void> showEditBudgetDialog() async {
+    final now = DateTime.now();
+
+    // Prevent editing past months.
+    if (selectedMonth.year < now.year ||
+        (selectedMonth.year == now.year &&
+            selectedMonth.month < now.month)) {
+      return;
+    }
+
+    String enteredBudget = monthlyBudget.toStringAsFixed(0);
+
+    final newBudget = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Edit Monthly Budget'),
+          content: TextFormField(
+            initialValue: enteredBudget,
+            keyboardType: const TextInputType.numberWithOptions(
+              decimal: true,
+            ),
+            onChanged: (value) {
+              enteredBudget = value;
+            },
+            decoration: const InputDecoration(
+              labelText: 'Monthly Budget',
+              prefixText: '₹ ',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final amount = double.tryParse(enteredBudget.trim());
+
+                if (amount == null || amount <= 0) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    const SnackBar(
+                      content: Text('Please enter a valid budget amount.'),
+                    ),
+                  );
+                  return;
+                }
+
+                Navigator.pop(dialogContext, amount);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (newBudget == null || !mounted) return;
+
+    final prefs = await SharedPreferences.getInstance();
+
+    final budgetKey =
+        'monthly_budget_${selectedMonth.year}_${selectedMonth.month}';
+
+  debugPrint('SAVING BUDGET KEY: $budgetKey');
+  debugPrint('SAVING BUDGET VALUE: $newBudget');
+
+    await prefs.setDouble(budgetKey, newBudget);
+
+    if (!mounted) return;
+
+    setState(() {
+      monthlyBudget = newBudget;
+    });
+  }
+  
   Widget buildBudgetCard() {
     final spending = totalSpending;
     final remaining = budgetLeft < 0 ? 0.0 : budgetLeft;
@@ -448,6 +549,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 ),
               ],
             ),
+
             Slider(
               value: spending.clamp(0.0, monthlyBudget),
               min: 0,
@@ -456,21 +558,30 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               activeColor: Colors.grey.shade700,
               inactiveColor: Colors.grey.shade300,
             ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-              onPressed: () async {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const AllTransactionsScreen(),
-                  ),
-                );
 
-                await loadTransactions();
-              },
-              child: const Text('View All Transactions'),
-            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                TextButton.icon(
+                  onPressed: showEditBudgetDialog,
+                  icon: const Icon(Icons.edit, size: 16),
+                  label: const Text('Edit Budget'),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            const AllTransactionsScreen(),
+                      ),
+                    );
+
+                    await loadTransactions();
+                  },
+                  child: const Text('View All Transactions'),
+                ),
+              ],
             ),
           ],
         ),
@@ -480,10 +591,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
   Widget buildCategoryChart() {
     final sortedCategories = [...categories]
-      ..sort(
-        (a, b) =>
-            (b['amount'] as double).compareTo(a['amount'] as double),
-      );
+    ..sort(
+      (a, b) => categoryAmount(
+        b['name'] as String,
+      ).compareTo(
+        categoryAmount(a['name'] as String),
+      ),
+    );
 
     final topCategories = sortedCategories.take(5).toList();
 
@@ -500,7 +614,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   centerSpaceRadius: 28,
                   sectionsSpace: 2,
                   sections: topCategories.map((category) {
-                    final amount = category['amount'] as double;
+                    final amount = categoryAmount(
+                      category['name'] as String,
+                    );
+
                     final percentage = totalSpending == 0
                         ? 0
                         : (amount / totalSpending) * 100;
@@ -724,10 +841,31 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     );
   }
 
+  
+  Future<void> loadMonthlyBudget() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final budgetKey =
+        'monthly_budget_${selectedMonth.year}_${selectedMonth.month}';
+
+    final savedBudget = prefs.getDouble(budgetKey);
+
+     debugPrint('LOADING BUDGET KEY: $budgetKey');
+  debugPrint('LOADED BUDGET VALUE: $savedBudget');
+
+    if (!mounted) return;
+
+    setState(() {
+      monthlyBudget = savedBudget ?? 10000;
+    });
+  }
+
+
   @override
   void initState() {
     super.initState();
     loadTransactions();
+    loadMonthlyBudget();
   }
 
   // Future<void> loadTransactions() async {
