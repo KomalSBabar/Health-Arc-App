@@ -165,7 +165,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: () {
+              onPressed: () async {
                 final name = controller.text.trim();
 
                 if (name.isEmpty) {
@@ -182,15 +182,49 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   showMessage('This category already exists.');
                   return;
                 }
+                
+                
+                final availableColors = [
+                  Colors.indigo,
+                  Colors.deepOrange,
+                  Colors.teal,
+                  Colors.pink,
+                  Colors.brown,
+                  Colors.deepPurple,
+                  Colors.lime,
+                  Colors.blue,
+                  Colors.orange,
+                  Colors.purpleAccent,
+                  Colors.greenAccent,
+                  Colors.redAccent,
+                  Colors.cyanAccent,
+                  Colors.amber,
+                  Colors.blueGrey,
+                ];
+
+                final usedColors = categories
+                    .map((category) => (category['color'] as Color).value)
+                    .toSet();
+
+                final newColor = availableColors.firstWhere(
+                  (color) => !usedColors.contains(color.value),
+                  orElse: () => Colors.primaries[
+                    categories.length % Colors.primaries.length
+                  ],
+                );
+
 
                 setState(() {
                   categories.add({
                     'name': name,
                     'amount': 0.0,
-                    'color': Colors.blueGrey,
+                    'color': newColor,
                     'icon': Icons.category,
                   });
                 });
+
+                await saveCategories();
+
 
                 Navigator.pop(dialogContext);
                 showMessage('$name category added.');
@@ -201,6 +235,69 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         );
       },
     );
+  }
+
+  String normalizeCategoryName(String? categoryName) {
+    final name = (categoryName ?? '').trim();
+
+    if (name.isEmpty) {
+      return 'Other';
+    }
+
+    // Treat Foods as Food & Snacks.
+    if (name.toLowerCase() == 'foods') {
+      return 'Food & Snacks';
+    }
+
+    return name;
+  }
+
+  void ensureCategoryExists(String? categoryName) {
+    final name = normalizeCategoryName(categoryName);
+
+    final alreadyExists = categories.any(
+      (category) =>
+          category['name'].toString().toLowerCase() ==
+          name.toLowerCase(),
+    );
+
+    if (alreadyExists) return;
+
+    final availableColors = [
+      Colors.indigo,
+      Colors.deepOrange,
+      Colors.teal,
+      Colors.pink,
+      Colors.brown,
+      Colors.deepPurple,
+      Colors.lime,
+      Colors.blue,
+      Colors.orange,
+      Colors.purpleAccent,
+      Colors.greenAccent,
+      Colors.redAccent,
+      Colors.cyanAccent,
+      Colors.amber,
+      Colors.blueGrey,
+    ];
+
+    final usedColors = categories
+        .map((category) => (category['color'] as Color).value)
+        .toSet();
+
+    final newColor = availableColors.firstWhere(
+      (color) => !usedColors.contains(color.value),
+      orElse: () => Colors.primaries[
+        categories.length % Colors.primaries.length
+      ],
+    );
+
+    categories.add({
+      'name': name,
+      'amount': 0.0,
+      'color': newColor,
+      'icon': Icons.category,
+    });
   }
 
   double categoryAmount(String categoryName) {
@@ -254,8 +351,9 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   title: Text(category['name'] as String),
                   trailing: Text(
                     formatAmount(
-                      (category['amount'] as num?)?.toDouble() ?? 0.0,
+                      categoryAmount(category['name'] as String),
                     ),
+                   
                   ),
                 );
               },
@@ -267,7 +365,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               child: const Text('Close'),
             ),
             ElevatedButton(
-              onPressed: () {
+              onPressed: () async {
                 Navigator.pop(dialogContext);
                 showAddCategoryDialog();
               },
@@ -354,6 +452,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
         newTransactions.add({
           ...transaction,
+           'category': normalizeCategoryName( transaction['category']?.toString(), ),
           'amount': (transaction['amount'] as num).toDouble(),
           'date': dateValue is DateTime
               ? dateValue
@@ -368,6 +467,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         for (final transaction in newTransactions) {
           final transactionType =
               transaction['transactionType'] ?? 'Paid';
+
+          ensureCategoryExists(transaction['category']?.toString());
 
           // Only outgoing payments increase expense totals.
           if (transactionType == 'Received') continue;
@@ -393,6 +494,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       });
 
       await saveTransactions();
+      await saveCategories();
 
       final newCount = result['newCount'] ?? newTransactions.length;
       final duplicateCount = result['duplicateCount'] ?? 0;
@@ -526,9 +628,6 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     final budgetKey =
         'monthly_budget_${selectedMonth.year}_${selectedMonth.month}';
 
-  debugPrint('SAVING BUDGET KEY: $budgetKey');
-  debugPrint('SAVING BUDGET VALUE: $newBudget');
-
     await prefs.setDouble(budgetKey, newBudget);
 
     if (!mounted) return;
@@ -657,17 +756,125 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     );
   }
 
+
+  Future<void> saveCategories() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final savedCategories = categories.map((category) {
+      return {
+        'name': category['name'],
+        'color': (category['color'] as Color).value,
+      };
+    }).toList();
+
+    await prefs.setString(
+      'expense_categories',
+      jsonEncode(savedCategories),
+    );
+  }
+  
+  Future<void> loadCategories() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final savedData = prefs.getString('expense_categories');
+
+    if (savedData == null) return;
+
+    final List<dynamic> decoded = jsonDecode(savedData);
+
+    if (!mounted) return;
+
+    setState(() {
+      for (final item in decoded) {
+        final name = item['name'].toString();
+
+        final existingIndex = categories.indexWhere(
+          (category) =>
+              category['name'].toString().toLowerCase() ==
+              name.toLowerCase(),
+        );
+
+        final savedColor = Color(item['color'] as int);
+
+        if (existingIndex != -1) {
+          categories[existingIndex]['color'] = savedColor;
+        } else {
+          categories.add({
+            'name': name,
+            'amount': 0.0,
+            'color': savedColor,
+            'icon': Icons.category,
+          });
+        }
+      }
+    });
+  }
+
+  
   Widget buildCategoryChart() {
-    final sortedCategories = [...categories]
-    ..sort(
-      (a, b) => categoryAmount(
-        b['name'] as String,
-      ).compareTo(
-        categoryAmount(a['name'] as String),
+    // Calculate spending for every category in the selected month.
+    final categorySpending = <Map<String, dynamic>>[];
+
+    for (final transaction in transactions) {
+      final dateValue = transaction['date'];
+
+      final DateTime? transactionDate = dateValue is DateTime
+          ? dateValue
+          : DateTime.tryParse(dateValue?.toString() ?? '');
+
+      if (transactionDate == null ||
+          transactionDate.year != selectedMonth.year ||
+          transactionDate.month != selectedMonth.month ||
+          transaction['transactionType'] != 'Paid') {
+        continue;
+      }
+
+      final categoryName =
+          (transaction['category'] ?? 'Other').toString();
+
+      final amountValue = transaction['amount'];
+      final amount = amountValue is num
+          ? amountValue.toDouble()
+          : double.tryParse(amountValue?.toString() ?? '') ?? 0.0;
+
+      final existingIndex = categorySpending.indexWhere(
+        (item) => item['name'] == categoryName,
+      );
+
+      if (existingIndex == -1) {
+        categorySpending.add({
+          'name': categoryName,
+          'amount': amount,
+        });
+      } else {
+        categorySpending[existingIndex]['amount'] =
+            (categorySpending[existingIndex]['amount'] as double) + amount;
+      }
+    }
+
+    // Sort highest spending first and show only top 5.
+    categorySpending.sort(
+      (a, b) => (b['amount'] as double).compareTo(
+        a['amount'] as double,
       ),
     );
 
-    final topCategories = sortedCategories.take(5).toList();
+    final topCategories = categorySpending
+        .where((category) => (category['amount'] as double) > 0)
+        .take(5)
+        .toList();
+
+    // Get the existing category colour and icon.
+    Map<String, dynamic> getCategoryDetails(String name) {
+      return categories.firstWhere(
+        (category) => category['name'] == name,
+        orElse: () => {
+          'name': name,
+          'color': Colors.blueGrey,
+          'icon': Icons.category,
+        },
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
@@ -677,29 +884,32 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             flex: 5,
             child: SizedBox(
               height: 170,
-              child: PieChart(
-                PieChartData(
-                  centerSpaceRadius: 28,
-                  sectionsSpace: 2,
-                  sections: topCategories.map((category) {
-                    final amount = categoryAmount(
-                      category['name'] as String,
-                    );
+              child: topCategories.isEmpty
+                  ? const Center(child: Text('No spending yet'))
+                  : PieChart(
+                      PieChartData(
+                        centerSpaceRadius: 28,
+                        sectionsSpace: 2,
+                        sections: topCategories.map((category) {
+                          final details = getCategoryDetails(
+                            category['name'] as String,
+                          );
+                          final amount = category['amount'] as double;
 
-                    return PieChartSectionData(
-                      value: amount == 0 ? 0.1 : amount,
-                      color: category['color'] as Color,
-                      radius: 60,
-                      title: '₹${amount.toStringAsFixed(0)}',
-                      titleStyle: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 9,
-                        fontWeight: FontWeight.bold,
+                          return PieChartSectionData(
+                            value: amount,
+                            color: details['color'] as Color,
+                            radius: 60,
+                            title: '₹${amount.toStringAsFixed(0)}',
+                            titleStyle: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          );
+                        }).toList(),
                       ),
-                    );
-                  }).toList(),
-                ),
-              ),
+                    ),
             ),
           ),
           Expanded(
@@ -714,7 +924,19 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
+
+                if (topCategories.isEmpty)
+                  const Text(
+                    'No expenses for this month.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+
                 ...topCategories.map((category) {
+                  final details = getCategoryDetails(
+                    category['name'] as String,
+                  );
+                  final amount = category['amount'] as double;
+
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 3),
                     child: Row(
@@ -722,7 +944,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                         Container(
                           width: 15,
                           height: 15,
-                          color: category['color'] as Color,
+                          color: details['color'] as Color,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -733,7 +955,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                           ),
                         ),
                         Text(
-                          '₹${categoryAmount(category['name'] as String).toStringAsFixed(0)}',
+                          formatAmount(amount),
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
@@ -743,6 +965,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                     ),
                   );
                 }),
+
                 const SizedBox(height: 6),
                 SizedBox(
                   width: double.infinity,
@@ -771,6 +994,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       ),
     );
   }
+
 
   Widget buildTransactionsCard() {
     final filteredTransactions = transactions.where((transaction) {
@@ -864,6 +1088,9 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   children: [
                     Text(
                       formatAmount((transaction['amount'] as num?)?.toDouble() ?? 0.0,),
+
+                      // formatAmount(categoryAmount(category['name'] as String)),
+
                       style: const TextStyle(fontSize: 12),
                     ),
                     Text(
@@ -937,182 +1164,47 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     super.initState();
     loadTransactions();
     loadMonthlyBudget();
+    loadCategories();
   }
-
-  // Future<void> loadTransactions() async {
-  //   final prefs = await SharedPreferences.getInstance();
-
-  //   final savedData = prefs.getString('expense_transactions');
-
-  //   final importedCount = await ExpenseMigration.migrateLegacyTransactions();
-
-  //   final databaseTransactions = await AppDatabase.instance.getAllTransactions();
-
-  //   debugPrint('Expense migration completed.');
-  //   debugPrint('New transactions imported: $importedCount');
-  //   debugPrint('Total transactions in SQLite: ${databaseTransactions.length}');
-  //   if (savedData != null) {
-  //     final List<dynamic> decodedData = jsonDecode(savedData);
-
-  //     setState(() {
-  //       transactions
-  //         ..clear()
-  //         ..addAll(
-  //           decodedData.map((item) {
-  //             return {
-  //               ...Map<String, dynamic>.from(item),
-  //               'amount': (item['amount'] as num).toDouble(),
-  //               'date': DateTime.parse(item['date']),
-  //             };
-  //           }),
-  //         );
-  //     });
-  //   } else {
-  //     // First launch: save the existing sample transactions.
-  //     await saveTransactions();
-  //   }
-  // }
-
-  Future<void> loadTransactions() async {
-  // First, make sure any old SharedPreferences data is migrated.
-  final importedCount =
-      await ExpenseMigration.migrateLegacyTransactions();
-
-  // Read transactions directly from SQLite.
-  final databaseTransactions =
-      await AppDatabase.instance.getAllTransactions();
 
   
-  debugPrint('========== SQLITE TRANSACTIONS ==========');
-  debugPrint('Total transactions: ${databaseTransactions.length}');
 
-  for (final record in databaseTransactions) {
-    if (record['id'].toString().startsWith('gpay_')) {
-      debugPrint(
-        'GPAY: ${record['title']} | '
-        'ID: ${record['id']} | '
-        'Date: ${record['date']} | '
-        'Source: ${record['source_type']}',
-      );
-    }
+  Future<void> loadTransactions() async {
+    // First, make sure any old SharedPreferences data is migrated.
+    final importedCount =
+        await ExpenseMigration.migrateLegacyTransactions();
+
+    // Read transactions directly from SQLite.
+    final databaseTransactions =
+        await AppDatabase.instance.getAllTransactions();
+
+    setState(() {
+      // transactions = databaseTransactions.map((record) {
+        transactions.clear();
+
+        transactions.addAll(databaseTransactions.map((record) {
+        final expense = ExpenseTransaction.fromJson(record);
+
+        return {
+          ...expense.toJson(),
+
+          // Combine Foods with Food & Snacks.
+          'category': normalizeCategoryName(expense.category),
+
+          'type': expense.sourceType,
+          'transactionType': expense.type,
+          'date': expense.date,
+        };
+      }));
+
+      // Automatically include categories found in saved transactions.
+      for (final transaction in transactions) {
+        ensureCategoryExists(transaction['category']?.toString());
+      }
+
+    });
   }
 
-  debugPrint('=========================================');
-
-
-  debugPrint('Expense migration completed.');
-  debugPrint('New transactions imported: $importedCount');
-  debugPrint(
-    'Transactions loaded from SQLite: ${databaseTransactions.length}',
-  );
-
-  setState(() {
-    // transactions = databaseTransactions.map((record) {
-      transactions.clear();
-
-      transactions.addAll(databaseTransactions.map((record) {
-      final expense = ExpenseTransaction.fromJson(record);
-
-      return {
-        ...expense.toJson(),
-
-        // Keep the existing Expenses screen's expected field names.
-        'type': expense.sourceType,
-        'transactionType': expense.type,
-        'date': expense.date,
-      };
-     }));
-  });
-}
-
-
-
-
-//   Future<void> saveTransactions() async {
-//     final prefs = await SharedPreferences.getInstance();
-
-//     final dataToSave = transactions.map((transaction) {
-//       return {
-//         ...transaction,
-//         'date': (transaction['date'] as DateTime).toIso8601String(),
-//       };
-//     }).toList();
-
-//     await prefs.setString(
-//       'expense_transactions',
-//       jsonEncode(dataToSave),
-//     );
-//   }
-
-// }
-
-// Future<void> saveTransactions() async {
-//   // Keep the existing SharedPreferences backup.
-//   final prefs = await SharedPreferences.getInstance();
-
-//   final savedTransactions = transactions.map((transaction) {
-//     final date = transaction['date'];
-
-//     return {
-//       ...transaction,
-//       'date': date is DateTime
-//           ? date.toIso8601String()
-//           : date.toString(),
-//     };
-//   }).toList();
-
-//   await prefs.setString(
-//     'expense_transactions',
-//     jsonEncode(savedTransactions),
-//   );
-
-//   // Also synchronize transactions with SQLite.
-//   final database = AppDatabase.instance;
-
-//   final existingRecords = await database.getAllTransactions();
-
-//   final existingIds = existingRecords
-//       .map((record) => record['id']?.toString())
-//       .whereType<String>()
-//       .toSet();
-
-//   final retainedIds = <String>{};
-
-//   for (int i = 0; i < transactions.length; i++) {
-//     final raw = Map<String, dynamic>.from(transactions[i]);
-
-//     // Preserve the IDs generated during the initial migration.
-//     if (raw['id'] == null || raw['id'].toString().isEmpty) {
-//       raw['id'] = 'legacy_expense_$i';
-//       transactions[i]['id'] = raw['id'];
-//     }
-
-//     if (raw['date'] is DateTime) {
-//       raw['date'] = (raw['date'] as DateTime).toIso8601String();
-//     }
-
-//     final expense = ExpenseTransaction.fromJson(raw);
-
-//     retainedIds.add(expense.id);
-
-//     if (existingIds.contains(expense.id)) {
-//       await database.updateTransaction(expense.toJson());
-//     } else {
-//       await database.insertTransaction(expense.toJson());
-//     }
-//   }
-
-//   // Remove database records that were deleted from the Expenses list.
-//   for (final record in existingRecords) {
-//     final id = record['id']?.toString();
-
-//     if (id != null && !retainedIds.contains(id)) {
-//       await database.deleteTransaction(id);
-//     }
-//   }
-
-//   debugPrint('Expenses saved to SharedPreferences and SQLite.');
-// }
 
 Future<void> saveTransactions() async {
   // Keep the existing SharedPreferences backup.
